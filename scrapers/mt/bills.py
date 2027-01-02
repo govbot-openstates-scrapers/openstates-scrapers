@@ -7,6 +7,27 @@ import dateutil
 import pytz
 
 
+def mca_sections(rows):
+    """affectedMcaBillSections rows -> [{section: '18-7-401', action: 'AMEND'}], in order,
+    once each; rows without a title/chapter/section (new, uncodified sections) are left out."""
+    out = []
+    seen = set()
+    for row in rows or []:
+        parts = [
+            str(row.get(k) or "").strip()
+            for k in ("title", "chapterNumber", "sectionNumber")
+        ]
+        if not all(parts):
+            continue
+        section = "-".join(parts)
+        action = row.get("amendOrRepeal") or row.get("purpose") or ""
+        if (section, action) in seen:
+            continue
+        seen.add((section, action))
+        out.append({"section": section, "action": action})
+    return out
+
+
 class MTBillScraper(Scraper):
     tz = pytz.timezone("America/Denver")
     results_per_page = 100
@@ -250,6 +271,7 @@ class MTBillScraper(Scraper):
             self.scrape_subjects(bill, row)
 
             if not is_draft:
+                self.scrape_mca_sections(bill, str(row["id"]))
                 self.scrape_versions(bill, row["billType"]["code"], row["billNumber"])
                 if row["draft"]["fiscalNote"]:
                     self.scrape_fiscal_note(
@@ -346,6 +368,26 @@ class MTBillScraper(Scraper):
         if row["sessionLawChapterNumber"]:
             cite = f"{self.session_year} Chapter {row['sessionLawChapterNumber']}, {bill.identifier}"
             bill.add_citation("Montanta Chapter Laws", cite, "chapter")
+
+    def scrape_mca_sections(self, bill: Bill, bill_id: str):
+        """The Montana Code Annotated sections a numbered bill amends or repeals (one request
+        per bill). New sections aren't codified yet, so they have no MCA number to cite."""
+        url = f"https://api.legmt.gov/bills/v1/affectedMcaBillSections/findByBillId?billId={bill_id}"
+        response = self.get(url)
+        try:
+            rows = response.json()
+        except ValueError as e:
+            self.warning(f"{bill.identifier}: MCA sections didn't parse: {e}")
+            return
+        sections = mca_sections(rows)
+        for section in {s["section"]: s for s in sections}.values():
+            bill.add_citation(
+                "Montana Code Annotated",
+                section["section"],
+                citation_type="proposed",
+            )
+        if sections:
+            bill.extras["mca_sections"] = sections
 
     def scrape_subjects(self, bill: Bill, row: dict):
         for subject in row["draft"]["subjects"]:
