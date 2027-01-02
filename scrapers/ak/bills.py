@@ -73,6 +73,15 @@ class AKBillScraper(Scraper):
                 continue
             bill_type = bill_types[bill_abbr[1:]]
             bill_url = bill_link.get("href").replace(" ", "")
+            # Before a new Legislature's bills exist, akleg.gov's Range page for it lists the
+            # previous Legislature's bills (Range/35 linked to Detail/34 on 2027-01-02). Keep only
+            # bills whose detail page is this session's, so none is saved under the wrong one.
+            url_session = re.search(r"/basis/Bill/Detail/(\d+)", bill_url)
+            if url_session and url_session.group(1) != session:
+                self.warning(
+                    f"Skipping {bill_id}: listed for {session}, detail page is {url_session.group(1)}"
+                )
+                continue
             if bill_abbr[0] == "S":
                 chamber = "upper"
             else:
