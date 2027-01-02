@@ -172,6 +172,16 @@ class Illinois(State):
             "classification": "primary",
             "active": True,
         },
+        {
+            "_scraped_name": "105th General Assembly (2027-2028)",
+            "name": "105th Regular Session",
+            "identifier": "105th",
+            "start_date": "2027-01-13",
+            # TODO: placeholder end date, the day before the 106th is sworn in
+            "end_date": "2029-01-09",
+            "classification": "primary",
+            "active": True,
+        },
     ]
 
     ignored_scraped_sessions = [
