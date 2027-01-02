@@ -114,6 +114,15 @@ class Georgia(State):
             "end_date": "2026-12-13",  # TODO real end date
             "active": True,
         },
+        {
+            "_scraped_name": "2027-2028 Regular Session",
+            "identifier": "2027_28",
+            "name": "2027-2028 Regular Session",
+            "start_date": "2027-01-11",
+            # TODO: placeholder end date, following the 2025-2026 session's pattern
+            "end_date": "2028-04-06",
+            "active": True,
+        },
     ]
     ignored_scraped_sessions = [
         "2009-2010 Regular Session",
