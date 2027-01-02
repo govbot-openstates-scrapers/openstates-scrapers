@@ -62,6 +62,15 @@ class Alaska(State):
             "end_date": "2026-05-20",
             "active": True,
         },
+        {
+            "_scraped_name": "35th Legislature (2027-2028)",
+            "identifier": "35",
+            "name": "35th Legislature (2027-2028)",
+            "start_date": "2027-01-19",
+            # TODO: placeholder end date, following the 34th's pattern
+            "end_date": "2028-05-17",
+            "active": True,
+        },
     ]
     ignored_scraped_sessions = [
         "27th Legislature (2011-2012)",
