@@ -67,6 +67,52 @@ WEB_NON_VOTE_OPTIONS = {
 }
 
 
+# LSRs.txt column holding the bill's subject code ('ENC'), named in SubjectCodes.txt
+LSR_SUBJECT_CODE = 12
+FISCAL_NOTE_HEADING = re.compile(r"^[A-Z]+ ?\d+(-[A-Z]+)*- ?Fiscal Note$")
+
+
+def parse_subject_codes(text):
+    """SubjectCodes.txt: 'id|code|name' lines -> {code: name}."""
+    names = {}
+    for line in text.splitlines():
+        parts = line.replace("\ufeff", "").split("|")
+        if len(parts) >= 3 and parts[1].strip() and parts[2].strip():
+            names[parts[1].strip()] = parts[2].strip()
+    return names
+
+
+def bill_text_paragraphs(page):
+    doc = lxml.html.fromstring(page)
+    for el in doc.xpath("//script|//style"):
+        el.drop_tree()
+    paragraphs = (" ".join(p.text_content().split()) for p in doc.xpath("//p"))
+    return [p for p in paragraphs if p]
+
+
+def cut_analysis(paragraphs):
+    """The Office of Legislative Services' analysis printed before the bill text: the
+    paragraphs after 'ANALYSIS' (or 'AMENDED ANALYSIS') up to the 'Explanation:' rule."""
+    for i, p in enumerate(paragraphs):
+        if p in ("ANALYSIS", "AMENDED ANALYSIS"):
+            body = []
+            for q in paragraphs[i + 1 :]:
+                if q.startswith("Explanation:") or set(q) <= set("- "):
+                    break
+                body.append(q)
+            return "\n".join(body) or None
+    return None
+
+
+def cut_fiscal_note(paragraphs):
+    """The LBA fiscal note printed after the bill text of an -FN bill: its heading
+    ('SB 18-FN- Fiscal Note') to the end of the page."""
+    for i, p in enumerate(paragraphs):
+        if FISCAL_NOTE_HEADING.match(p):
+            return "\n".join(paragraphs[i:])
+    return None
+
+
 def extract_amendment_id(action):
     piece = re.findall(r"Amendment #(\d{4}-\d+[hs])", action)
     if piece:
@@ -286,6 +332,38 @@ class NHBillScraper(Scraper):
             if "txtFormat=html" in version_url and match:
                 return match.group(1)
 
+    def scrape_analysis_and_fiscal_note(self, bill):
+        """From the bill's current HTML text (one more page): the analysis as an abstract,
+        and on -FN bills the LBA fiscal note, also as an abstract."""
+        html_urls = [
+            link["url"]
+            for version in bill.versions
+            if version.get("classification") != "amendment"
+            for link in version["links"]
+            if link["media_type"] == "text/html"
+            and "billtext.aspx" in link["url"].lower()
+            and "txtFormat=amend" not in link["url"]
+        ]
+        if not html_urls:
+            return
+        url = html_urls[-1]
+        try:
+            page = self.get(url).content.decode("utf-8", "replace")
+        except Exception as e:
+            self.warning(f"{bill.identifier}: bill text page failed: {e}")
+            return
+        paragraphs = bill_text_paragraphs(page)
+        analysis = cut_analysis(paragraphs)
+        if analysis:
+            bill.add_abstract(
+                analysis, note="Analysis (Office of Legislative Services)"
+            )
+        fiscal_note = cut_fiscal_note(paragraphs)
+        if fiscal_note:
+            bill.add_abstract(
+                fiscal_note, note="Fiscal Note (Office of Legislative Budget Assistant)"
+            )
+
     def scrape_sponsors_from_bill_page(self, bill, bill_page):
         """
         Parse sponsors from a NH bill status page (billinfo.aspx).
@@ -483,6 +561,9 @@ class NHBillScraper(Scraper):
         self.amendments_by_lsr = {}
         self.from_legacy_pages = False
 
+        # subject codes used in LSRs.txt
+        self.subject_names = parse_subject_codes(self.get_dump("SubjectCodes.txt"))
+
         # pre load the mapping table of LSR -> version id
         self.scrape_version_ids()
         self.scrape_amendments()
@@ -565,6 +646,9 @@ class NHBillScraper(Scraper):
                     )
 
                     self.bills[lsr].extras["LSR"] = lsr
+                    subject = self.subject_names.get(line[LSR_SUBJECT_CODE].strip())
+                    if subject:
+                        self.bills[lsr].add_subject(subject)
 
                     # if lsr in self.amendments_by_lsr:
                     #     self.add_version(lsr, "latest version from amend")
@@ -582,6 +666,9 @@ class NHBillScraper(Scraper):
                         bill_page = self.get_bill_page(version_id)
                         self.scrape_versions_from_web_2026(self.bills[lsr], bill_page)
                         self.scrape_sponsors_from_bill_page(self.bills[lsr], bill_page)
+                        # the docket page adds the HTML versions, amendments and Senate
+                        # reports that the bill page doesn't list
+                        self.scrape_versions_from_docket(self.bills[lsr], lsr, session)
                     else:
                         # Bill's LSR is missing from the bulk-data dump (e.g. a
                         # carryover bill from a prior session year) — fall back
@@ -600,6 +687,7 @@ class NHBillScraper(Scraper):
                             self.warning(
                                 f"Missing version_id for {bill_id}, can't build bill page"
                             )
+                    self.scrape_analysis_and_fiscal_note(self.bills[lsr])
 
             if not self.bills:
                 self.info(f"No {session} bills in LSRs.txt, using legacy pages.")
