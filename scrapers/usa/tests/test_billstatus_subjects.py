@@ -8,7 +8,10 @@ Congress, trimmed to the elements these tests read. Run from scrapers/:
 
 import os
 import unittest
+import xml.etree.ElementTree as ET
 from unittest import mock
+
+from openstates.scrape import Bill
 
 from ..bills import USBillScraper
 
@@ -71,6 +74,47 @@ class TestSubjectsAndSummaries(unittest.TestCase):
         self.assertEqual(bill.subject, ["Indian social and development programs"])
         self.assertEqual(bill.extras["policy_area"], "Native Americans")
         self.assertEqual([a["note"] for a in bill.abstracts], ["Introduced in House"])
+
+    def test_summary_text_in_cdata(self, requests_get):
+        # H.R. 559 and H.R. 1739 (fetched from GovInfo 2027-01-02): each summary's
+        # text is at summary/cdata/text, with no summary/text.
+        for name, note, start in (
+            (
+                "BILLSTATUS-119hr559.xml",
+                "Introduced in House",
+                "<p><strong>Seniors in the Workforce Tax Relief Act</strong></p>",
+            ),
+            (
+                "BILLSTATUS-119hr1739.xml",
+                "Introduced in House",
+                "<p><strong>Higher Education Reform and Opportunity Act</strong></p>",
+            ),
+        ):
+            with self.subTest(name=name):
+                bill, _ = parse(name)
+                self.assertEqual(len(bill.abstracts), 1)
+                self.assertEqual(bill.abstracts[0]["note"], note)
+                self.assertTrue(bill.abstracts[0]["abstract"].startswith(start))
+
+    def test_plain_text_read_first_and_not_doubled(self, requests_get):
+        scraper = make_scraper()
+        bill = Bill("HR 1", legislative_session="119", chamber="lower", title="t")
+        xml = ET.fromstring(
+            "<billStatus><bill><summaries>"
+            "<summary><actionDesc>Introduced in House</actionDesc>"
+            "<text>plain</text><cdata><text>plain</text></cdata></summary>"
+            "<summary><actionDesc>Passed House</actionDesc>"
+            "<text>other</text><cdata><text>from cdata</text></cdata></summary>"
+            "</summaries></bill></billStatus>"
+        )
+        scraper.scrape_summaries(bill, xml)
+        self.assertEqual(
+            [(a["note"], a["abstract"]) for a in bill.abstracts],
+            [
+                ("Introduced in House", "plain"),
+                ("Passed House", "other"),
+            ],
+        )
 
 
 if __name__ == "__main__":

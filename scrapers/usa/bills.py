@@ -606,7 +606,14 @@ class USBillScraper(Scraper):
             rows = [(row, "name") for row in old]
         seen_abstracts = set()
         for row, note_field in rows:
+            # Some summaries have their text at summary/cdata/text instead of
+            # summary/text (e.g. 119th H.R. 559 and H.R. 1739); read that when
+            # the plain text is missing or empty.
             abstract = self.get_xpath(row, "text")
+            if not (abstract and abstract.strip()):
+                cdata_text = self.get_xpath(row, "cdata/text")
+                if cdata_text and cdata_text.strip():
+                    abstract = cdata_text
 
             if abstract and abstract not in seen_abstracts:
                 bill.add_abstract(
