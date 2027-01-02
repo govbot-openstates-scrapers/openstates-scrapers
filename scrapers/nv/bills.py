@@ -181,6 +181,11 @@ class SubjectMapping(Utf8HtmlMixin, HtmlPage):
         return subjects
 
 
+# A bill's link on the bills tab; the page's other ".row a" links are site navigation
+# (Home, committees, past sessions...), which have no Bill Overview and only ran into retries.
+BILL_OVERVIEW_LINK = re.compile(r"/App/NELIS/REL/[^/]+/Bill/\d+/Overview/?(?:[?#].*)?$")
+
+
 class BillList(Utf8HtmlMixin, HtmlListPage):
     example_input = {"session": "81", "session_slug": "81st2021"}
     selector = CSS(".row a")
@@ -198,7 +203,7 @@ class BillList(Utf8HtmlMixin, HtmlListPage):
         link = item.get("href")
         identifier = item.text
 
-        if link is None:
+        if link is None or not BILL_OVERVIEW_LINK.search(link):
             return
 
         self.logger.info(f"About to process BillTabDetail for {identifier} at {link}")
