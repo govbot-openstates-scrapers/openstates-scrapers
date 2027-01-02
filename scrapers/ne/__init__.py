@@ -103,6 +103,16 @@ class Nebraska(State):
             "classification": "primary",
             "active": True,
         },
+        {
+            "_scraped_name": "110th Legislature 1st and 2nd Sessions",
+            "identifier": "110",
+            "name": "110th Legislature (2027-2028)",
+            "start_date": "2027-01-06",
+            # TODO: placeholder end date. Its year matters: bills.py also scrapes the end year's bills
+            "end_date": "2028-04-20",
+            "classification": "primary",
+            "active": True,
+        },
     ]
     ignored_scraped_sessions = [
         "101st Legislature 1st and 2nd Sessions",
