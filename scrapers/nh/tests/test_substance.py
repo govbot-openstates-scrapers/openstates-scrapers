@@ -83,3 +83,25 @@ def test_abstracts_come_from_the_current_html_text():
         "Analysis (Office of Legislative Services)",
         "Fiscal Note (Office of Legislative Budget Assistant)",
     ]
+
+
+def test_a_refused_text_page_stops_the_scrape():
+    import pytest
+    import requests
+
+    s = NHBillScraper.__new__(NHBillScraper)
+    s.warning = lambda *a, **k: None
+
+    def get(url, **kwargs):
+        raise requests.HTTPError("403 Client Error: Forbidden")
+
+    s.get = get
+    bill = Bill("SB18", "2027", "x", chamber="upper", classification="bill")
+    bill.add_version_link(
+        "Introduced",
+        "https://gc.nh.gov/bill_status/legacy/bs2016/billText.aspx?sy=2027&v=SI&id=284&txtFormat=html",
+        media_type="text/html",
+    )
+    with pytest.raises(requests.HTTPError):
+        s.scrape_analysis_and_fiscal_note(bill)
+    assert bill.abstracts == []

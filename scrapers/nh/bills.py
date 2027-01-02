@@ -246,13 +246,11 @@ class NHBillScraper(Scraper):
         ):
             if try_num > 1:
                 self.logger.info(f"Retrying fetch of docket page, try number {try_num}")
+            # govbot: the scraper's own user agent, certificates checked (this now runs
+            # for every bill, not only carry-overs)
             docket_content = self.get(
                 docket_url,
-                verify=False,
                 allow_redirects=True,
-                headers={
-                    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-                },
             ).content.decode("utf-8")
             try_num += 1
 
@@ -347,12 +345,13 @@ class NHBillScraper(Scraper):
         if not html_urls:
             return
         url = html_urls[-1]
+        # a refusal or HTTP error stops the scrape; only a page that doesn't parse is skipped
+        page = self.get(url).content.decode("utf-8", "replace")
         try:
-            page = self.get(url).content.decode("utf-8", "replace")
-        except Exception as e:
-            self.warning(f"{bill.identifier}: bill text page failed: {e}")
+            paragraphs = bill_text_paragraphs(page)
+        except (ValueError, lxml.etree.ParserError) as e:
+            self.warning(f"{bill.identifier}: bill text page didn't parse: {e}")
             return
-        paragraphs = bill_text_paragraphs(page)
         analysis = cut_analysis(paragraphs)
         if analysis:
             bill.add_abstract(
@@ -820,7 +819,6 @@ class NHBillScraper(Scraper):
         # both chambers read the same bulk files; fetch each once per run
         return self.get(
             f"https://gc.nh.gov/dynamicdatadump/{name}?x={self.cachebreaker}",
-            verify=False,
         ).content.decode("utf-8-sig")
 
     def add_source(self, bill: Bill, lsr: str, session: str):
